@@ -51,3 +51,16 @@ assert.equal(ui.helper({helperReady:true}).state,'ready');
 assert.equal(ui.helper({error:'mail.windows'}).disabled,true);
 assert.equal(ui.helper({}).state,'unknown');
 assert.equal(ui.mail(config,{helperReady:false,error:'mail.version'},config).label,'需要升级');
+
+// Stage summaries count returned business statuses, never Security codes or read completion.
+{
+ const applicants=Array.from({length:4},(_,index)=>({status:'completed',historyLoaded:true,pendingActions:0,checks:{biometrics:'Completed',medical:'Completed',eligibility:'Completed',background:index<2?'Completed':'In Progress'},history:index<2?[{key:'Security',actStatus:'SYNTHETIC'}]:[]}));
+ const before=JSON.stringify(applicants),summary=ui.results({status:'completed',applicants});
+ assert.equal(summary.total,4);assert.equal(summary.read,4);assert.equal(summary.pending,0);
+ assert.equal(summary.stages.find(s=>s.key==='background').completed,2);assert.equal(summary.stages.find(s=>s.key==='background').inProgress,2);
+ assert.equal(summary.stages.find(s=>s.key==='medical').completed,4);assert.equal(JSON.stringify(applicants),before);
+ delete applicants[3].checks.background;delete applicants[3].pendingActions;
+ const partial=ui.results({applicants});assert.equal(partial.read,3);assert.equal(partial.pending,null);assert.equal(partial.stages.find(s=>s.key==='background').unknown,1);
+ assert.equal(ui.results({applicants:[]}).total,0);
+ console.log('PASS: family milestone counts, separate read coverage, unknown statuses, pending-action availability and no raw-record mutation.');
+}

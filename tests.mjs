@@ -226,9 +226,9 @@ class Element{constructor(tag){this.tag=tag;this.children=[];this.dataset={};thi
 const html=await read('popup.html');const ids=[...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]);assert.equal(ids.length,new Set(ids).size);assert.ok(!ids.includes('settings'));
 const nodes=new Map(ids.map(id=>[id,new Element(id)]));const intervals=[];
 const popup={URL,Date,document:{getElementById:id=>nodes.get(id),createElement:tag=>new Element(tag)},chrome:{runtime:{getManifest:()=>manifest},storage:{local:{get:async()=>({applications:[]})}},tabs:{query:async()=>[]}},setInterval:fn=>intervals.push(fn)};
-vm.createContext(popup);vm.runInContext(await read('i18n.js'),popup);vm.runInContext(await read('domain.js'),popup);vm.runInContext(await read('ui-model.js'),popup);vm.runInContext(await read('popup.js'),popup);
+vm.createContext(popup);vm.runInContext(await read('i18n.js'),popup);vm.runInContext(await read('domain.js'),popup);vm.runInContext(await read('ui-model.js'),popup);vm.runInContext(await read('backup-core.js'),popup);{const getter=popup.document.getElementById;popup.document.getElementById=id=>id==='resultExportMenu'?null:getter(id);vm.runInContext(await read('raw-export.js'),popup);popup.document.getElementById=getter;}vm.runInContext(await read('popup.js'),popup);
 const sample={active:false,status:'completed',application:{number:'TEST'},applicants:roster.map((person,index)=>({...person,relationId:String(index+1),status:'completed',checks:{biometrics:'Completed',medical:'Completed',eligibility:'Completed',background:'In Progress',security:'DO NOT USE CHECKS'},historyLoaded:true,history:index?[]:[...payload(0).history,...history],pendingActions:0})),responses:[],errors:[]};
-popup.renderCapture(sample);let rows=nodes.get('results').children[0].children[1].children;assert.equal(rows.length,8);assert.equal(rows[0].children[5].children[0].textContent,'18');assert.equal(rows[2].children[5].children[0].textContent,'无记录');
+popup.renderCapture(sample);let rows=nodes.get('results').children[0].children[1].children;assert.equal(rows.length,8);assert.equal(rows[0].children[5].children[0].textContent,'18');assert.equal(rows[2].children[5].children[0].textContent,'本次未返回');
 assert.equal(rows[1].hidden,true);const icon=rows[0].children[7].children[0];icon.onclick();assert.equal(rows[1].hidden,false);assert.equal(icon.attributes['aria-expanded'],'true');assert.equal(rows[1].children[0].children[0].children[1].children.length,27);
 popup.renderCapture(sample);rows=nodes.get('results').children[0].children[1].children;assert.equal(rows[1].hidden,false,'Expanded details persist across updates');
 popup.renderContext({stage:'verification'},sample);assert.equal(nodes.get('verifyForm').hidden,false);assert.equal(nodes.get('resultActions').hidden,true);assert.equal(nodes.get('fill').hidden,true);
@@ -299,7 +299,7 @@ await popup.I18n.setLanguage('en');
 assert.equal(nodes.get('capture').textContent,'Refresh progress');
 rows=nodes.get('results').children[0].children[1].children;
 assert.equal(nodes.get('results').children[0].children[0].children[0].children[1].textContent,'Biometrics');
-assert.equal(rows[2].children[5].children[0].textContent,'No records');
+assert.equal(rows[2].children[5].children[0].textContent,'Not returned this time');
 assert.equal(nodes.get('code').value,'482791');assert.equal(JSON.stringify(sample),originalPayload);
 popup.setOutput('请输入六位数字验证码。');assert.equal(nodes.get('output').textContent,'Enter the six-digit verification code.');
 await popup.I18n.setLanguage('zh');assert.equal(nodes.get('output').textContent,'请输入六位数字验证码。');
@@ -401,4 +401,18 @@ console.log('PASS: live bilingual result/status rendering, language-switch error
   assert.equal((await h.sendExtension({action:'importProfiles',data:{...incoming,applications:[{...a,label:'Should roll back'}]}},sender)).error,'backup.write');
   assert.equal(JSON.stringify(local),before);
   console.log('PASS: profile import merges only profiles, retains settings/mail/other histories, invalidates changed caches, blocks active capture and restores on write failure.');
+}
+
+// Transport omissions do not relabel returned applicant milestones or imply approval.
+{
+ const data=structuredClone(sample);data.applicants.forEach((person,index)=>person.checks.background=index<2?'Completed':'In Progress');
+ data.responses=[{url:'https://ircc-services.canada.ca/api/example',raw:'{}',json:{configuration:true}}];data.rawCapture={version:1,captured:1,invalidJson:1,interrupted:1,evicted:0,oversized:0,readFailed:0,requestFailed:0};
+ data.comparison={status:'changed',changes:[{person:'Test Person',type:'history',added:1,removed:2}],people:{}};
+ const before=JSON.stringify(data);popup.renderCapture(data);
+ assert.match(nodes.get('progress').textContent,/資料|资料/);assert.match(nodes.get('progress').textContent,/4 \/ 4/);
+ assert.match(nodes.get('captureQualitySummary').textContent,/采集不完整/);assert.match(nodes.get('captureQualityText').textContent,/非有效 JSON：1/);
+ assert.match(nodes.get('resultOverview').children[0].children[3].children[1].textContent,/2\/4/);
+ const group=nodes.get('updates').children.find(node=>node.tag==='ul').children[0];assert.match(group.children[1].children[0].textContent,/旧记录本次未匹配/);
+ assert.ok(nodes.get('updates').children.some(node=>/不能据此认定 IRCC 删除/.test(node.textContent||'')));assert.equal(JSON.stringify(data),before);
+ console.log('PASS: grouped changes explain unmatched history; result summaries distinguish applicant milestones from incomplete raw retention.');
 }

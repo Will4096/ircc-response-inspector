@@ -43,8 +43,15 @@ function renderComparison(data){
   if(comparison?.changes?.length){
     const list=el('ul',undefined,'change-list');
     const value=v=>v===null || v===undefined?t('未返回'):t(knownStatuses[String(v).toLowerCase()] || String(v));
-    for(const change of comparison.changes){const detail=change.type==='field'?msg(change.label)+(I18n.language==='en'?': ':'：')+value(change.before)+' → '+value(change.after):change.type==='history'?t('History 新增 ')+change.added+t(' 条')+(change.removed?t('，移除或改写 ')+change.removed+t(' 条'):''):msg(change.label);list.append(el('li',(change.person==='申请'?t('申请'):change.person)+' · '+detail));}
+    const groups=new Map();
+    for(const change of comparison.changes){
+      const person=change.person==='申请'?t('申请'):change.person;
+      if(!groups.has(person)){const group=el('li'),items=el('ul');group.append(el('strong',person),items);list.append(group);groups.set(person,items);}
+      const detail=change.type==='field'?msg(change.label)+(I18n.language==='en'?': ':'：')+value(change.before)+' → '+value(change.after):change.type==='history'?t('History 新增 ')+change.added+t(' 条')+(change.removed?t('，旧记录本次未匹配 ')+change.removed+t(' 条'):''):msg(change.label);
+      groups.get(person).append(el('li',detail));
+    }
     box.append(list);
+    if(comparison.changes.some(change=>change.type==='history'&&change.removed))box.append(el('p',t('旧记录未匹配表示两次查询内容不一致，不能据此认定 IRCC 删除了记录。'),'help'));
   }
   for(const note of comparison?.notes || [])box.append(el('p',msg(note),'muted'));
   if(comparison?.saveError)box.append(el('p',t('比较基准未能保存，下次查询可能仍与较早结果比较。'),'muted'));
@@ -68,6 +75,13 @@ function historyDetails(person,responses,changes=[]){
   }
   if(!(person.history || []).length)container.append(el('p',person.historyLoaded?t('无历史记录'):t('历史记录尚未读取'),'muted'));
   else container.append(list);
+  const security=securityEvents(person.history||[]);
+  if(security.length){
+    const details=el('details',undefined,'security-records');details.append(el('summary',t('Security 原始记录')+' · '+security.length+t(' 条')));
+    details.append(el('p',t('原始状态代码不提供审批或安调结论；以下记录保持官网返回顺序。'),'help'));
+    for(const entry of security){const row=el('div',undefined,'security-record');row.append(pill(entry.actStatus??entry.status??'—'),el('span',t('记录时间：')+historyUpdateText(historyLastUpdate([entry])),'muted'));details.append(row);}
+    container.append(details);
+  }
   const records=responses.filter(record=>person.relationId && record.relationId===person.relationId);
   if(records.length)container.append(rawSection(t('原始响应'),records));
   return container;
@@ -96,18 +110,41 @@ function renderContext(context,data={}){
   if(currentContext.observerReady===false){$('entryState').textContent=t('页面辅助暂未连接，可重试连接；手动输入验证码仍可使用。');$('openTracker').hidden=false;$('openTracker').textContent=t('重试页面连接');$('fill').hidden=true;$('verifyForm').hidden=currentContext.stage!=='verification';}
 }
 
+function renderResultOverview(data){
+  const summary=UIModel.results(data),box=$('resultOverview');box.replaceChildren();box.hidden=!summary.total;
+  if(summary.total){
+    const grid=el('div',undefined,'milestone-overview');
+    for(const stage of summary.stages){
+      const card=el('div',undefined,'milestone-summary');card.dataset.stage=stage.key;
+      card.append(el('div',t({biometrics:'生物识别',medical:'体检',eligibility:'资格审核',background:'背景调查'}[stage.key]),'muted'));
+      card.append(el('strong',t('{completed}/{total} 人已完成').replace('{completed}',stage.completed).replace('{total}',stage.total)));
+      const remaining=[];for(const [key,label] of [['inProgress','进行中'],['notStarted','未开始'],['notApplicable','不适用'],['unknown','未返回或未知']])if(stage[key])remaining.push(stage[key]+' '+t(label));
+      card.append(el('div',remaining.join(' · ')||t('本次返回均为已完成'),'milestone-remainder'));grid.append(card);
+    }
+    box.append(grid,el('p',t('仅汇总本次返回的阶段状态，不代表整份申请已获批。'),'help'));
+    if(summary.pending!==null)box.append(el('p',t('本次返回的待办合计：')+summary.pending,'help'));
+  }
+  const quality=$('captureQuality');quality.hidden=!(data.responses||[]).length;
+  if(!quality.hidden){
+    const integrity=DataTransferCore.captureIntegrity(data);
+    $('captureQualitySummary').textContent=t(integrity.state==='partial'?'原始响应采集不完整 · 查看详情':integrity.state==='unknown'?'原始响应完整性未核实 · 查看详情':'原始响应采集情况 · 查看详情');
+    quality.dataset.tone=integrity.state==='partial'?'warning':'info';
+    $('captureQualityText').textContent=RawExport.describe({query:{active:!!data.active,status:data.status},integrity})+' '+t('申请人资料读取情况与原始响应保留情况分别显示；未保留的响应是否影响业务信息，需要结合详情判断。');
+  }
+  return summary;
+}
 function renderCapture(data){
   displayedCapture=data;
   renderComparison(data);
   const status=data.status || 'idle';const people=data.applicants || [];const responses=data.responses || [];
-  const completed=people.filter(person=>person.status==='completed').length;
+  const summary=renderResultOverview(data);
   const current=people.find(person=>['capturing','history'].includes(person.status));
   const labels={idle:'',ready:t('资料已填写'),filling:t('正在填写'),capturing:current?t('读取 ')+current.name+(current.status==='history'?t(' · 历史记录'):''):t('读取中'),completed:t('查询完成'),partial:t('部分结果'),failed:t('查询未完成'),stopped:t('已停止')};
   $('capturePanel').hidden=!data.active && !['failed','partial','stopped'].includes(status);$('capturePanel').dataset.state=status;
   $('captureState').textContent=labels[status] || '';
   $('captureReason').textContent=['failed','partial'].includes(status)?msg(data.reason || ''):'';
   const exportMenu=$('resultExportMenu');if(exportMenu){exportMenu.hidden=!responses.length;if(!responses.length)exportMenu.open=false;}
-  $('progress').textContent=people.length?completed+' / '+people.length+t(' 人'):'';
+  $('progress').textContent=people.length?t('资料已读取：')+summary.read+' / '+summary.total+t(' 人'):'';
   $('applicationTitle').textContent=data.application?.title || t('申请进度');
   $('applicationNumber').textContent=[data.application?.number,data.application?.status].filter(Boolean).join(' · ');
   $('captureTime').textContent=data.finishedAt?t('查询时间 ')+I18n.date(data.finishedAt):'';
@@ -130,8 +167,9 @@ $('application').disabled=!!data.active || verificationBusy;$('queryFooter').hid
       tr.append(name);
       for(const key of ['biometrics','medical','eligibility','background']){const td=el('td');td.append(pill(person.checks?.[key] ?? '—'));tr.append(td);}
       const security=securitySummary(person.history || []);const securityCell=el('td');
-      securityCell.append(pill(security.value ?? (security.events.length?t('有记录'):person.historyLoaded?t('无记录'):'—')));
-      securityCell.title=security.events.length?t('History · Security · 原始状态代码'):t('无记录不代表未进入安调。');tr.append(securityCell);
+      securityCell.append(pill(security.value ?? (security.events.length?t('有记录'):person.historyLoaded?t('本次未返回'):'—')));
+      if(security.events.length)securityCell.append(el('div',security.events.length+t(' 条原始记录'),'security-count'));
+      securityCell.title=security.events.length?t('History · Security · 原始状态代码'):t('本次 History 未返回 Security 记录，不能据此判断是否进入安调。');tr.append(securityCell);
       tr.append(el('td',person.pendingActions===null || person.pendingActions===undefined?'—':String(person.pendingActions)));
       const control=el('td');const button=el('button',expandedPeople.has(person.id)?'⌄':'›','details-toggle');button.type='button';button.title=t('详情');button.setAttribute('aria-label',person.name+t(' 的详情'));button.setAttribute('aria-expanded',String(expandedPeople.has(person.id)));control.append(button);tr.append(control);body.append(tr);
       const detailRow=el('tr',undefined,'person-details');detailRow.id='details-'+person.id;button.setAttribute('aria-controls',detailRow.id);detailRow.hidden=!expandedPeople.has(person.id);const cell=el('td');cell.colSpan=8;cell.append(historyDetails(person,responses,changes));detailRow.append(cell);body.append(detailRow);

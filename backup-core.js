@@ -84,6 +84,12 @@ var DataTransferCore={
     if(outer.format==='ircc-encrypted-backup'){const old=await Backup.decrypt(text,password);return this.profiles({format:'ircc-profiles',version:1,applications:old.applications});}
     return this.profiles(await this.open(text,password,'ircc-encrypted-profiles'));
   },
+  captureIntegrity(capture){
+    const counters=capture.rawCapture?.version===1?capture.rawCapture:null;
+    const omitted=counters?['oversized','invalidJson','readFailed','requestFailed','evicted','interrupted'].reduce((sum,key)=>sum+(Number(counters[key])||0),0):null;
+    const missingOriginalText=(capture.responses||[]).filter(record=>typeof record.raw!=='string').length;
+    return {scope:'captured-query-responses',state:capture.active||capture.status!=='completed'||omitted>0?'partial':!counters||missingOriginalText?'unknown':'captured',counters:counters?{...counters}:null,missingOriginalText,limits:{maxResponses:100,maxResponseCharacters:5000000},originalTextField:'raw'};
+  },
   latestRaw(local,session,profileId){
     const profiles=local.applications||[],profile=profiles.find(p=>p.id===profileId);if(!profile)throw Error('transfer.profile');
     const candidates=Object.entries(session).filter(([key,s])=>key.startsWith('capture:')&&s&&ownsProfile(s,profile,profiles)).map(([,s])=>s);
@@ -95,10 +101,7 @@ var DataTransferCore={
       const safe={};for(const key of ['url','page','relationId','capturedAt','status','mimeType','raw','json'])if(record[key]!==undefined)safe[key]=record[key];
       return safe;
     });
-    const counters=latest.rawCapture?.version===1?latest.rawCapture:null;
-    const omitted=counters?['oversized','invalidJson','readFailed','requestFailed','evicted','interrupted'].reduce((sum,key)=>sum+(Number(counters[key])||0),0):null;
-    const missingOriginalText=responses.filter(record=>typeof record.raw!=='string').length;
-    const integrity={scope:'captured-query-responses',state:latest.active||latest.status!=='completed'||omitted>0?'partial':!counters||missingOriginalText?'unknown':'captured',counters:counters?{...counters}:null,missingOriginalText,limits:{maxResponses:100,maxResponseCharacters:5000000},originalTextField:'raw'};
+    const integrity=this.captureIntegrity(latest);
     return {format:'ircc-raw-query',version:1,integrity,exportedAt:new Date().toISOString(),profileId,query:{startedAt:latest.startedAt||null,finishedAt:latest.finishedAt||null,status:latest.status||'unknown',active:!!latest.active},responses};
   },
   async encryptRaw(input,password){if(input?.format!=='ircc-raw-query'||input.version!==1||!Array.isArray(input.responses))throw Error('backup.format');return this.seal(input,password,'ircc-encrypted-query');},
