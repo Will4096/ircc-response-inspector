@@ -1,5 +1,14 @@
 // Product state decisions, separate from capture/verification logic.
 var UIModel={
+  results(data={}){
+    const people=data.applicants||[],keys=['biometrics','medical','eligibility','background'];
+    const normalize=value=>String(value??'').replace(/[\s_-]/g,'').toLowerCase();
+    const stages=keys.map(key=>({key,total:people.length,completed:0,inProgress:0,notStarted:0,notApplicable:0,unknown:0}));
+    for(const person of people)for(const stage of stages){const value=normalize(person.checks?.[stage.key]);const bucket={completed:'completed',complete:'completed',inprogress:'inProgress',notstarted:'notStarted',notapplicable:'notApplicable'}[value]||'unknown';stage[bucket]++;}
+    const read=people.filter(person=>person.status==='completed'&&person.historyLoaded===true&&keys.every(key=>{const value=person.checks?.[key];return value!==null&&value!==undefined&&String(value).trim()!==''&&value!=='—';})&&Number.isInteger(person.pendingActions)&&person.pendingActions>=0).length;
+    const pendingKnown=people.length>0&&people.every(person=>Number.isInteger(person.pendingActions)&&person.pendingActions>=0);
+    return {total:people.length,read,stages,pending:pendingKnown?people.reduce((sum,person)=>sum+person.pendingActions,0):null};
+  },
   query(stage,data,hasProfile){
     const state={step:1,title:'开始查询',help:'选择申请后，打开 Tracker 完成登录。',label:'待开始',open:false,fill:false,verify:false,capture:false,stop:false,add:!hasProfile,openText:'打开 Tracker'};
     if(!hasProfile)return {...state,step:0,title:'先添加一份申请资料',help:'保存 Tracker 查询需要的信息，之后可重复使用。',label:'首次使用'};
@@ -12,7 +21,7 @@ var UIModel={
     if(data.active)return {...state,step:data.status==='filling'?2:4,title:data.status==='filling'?'正在填写申请资料':'正在验证或读取申请进度',help:'请保留 Tracker 页面，完成后会显示本次结果和变化。',label:'处理中',stop:true};
     if(stage==='verification')return {...state,step:3,title:data.status==='failed'?'验证未完成，请换码重试':'完成邮箱验证',help:'核对本次验证码后提交，随后继续查询。',label:'等待验证码',verify:true};
     if(stage==='role' || stage==='form'){const ready=['ready','countdown'].includes(data.status);return {...state,step:2,title:ready?'资料已填写，请手动提交':'填写申请资料',help:ready?'自动提交已暂停，请在官网点击 Submit。':'资料填完后会倒计时 5 秒，随后自动提交。',label:'等待你操作',fill:!ready,open:ready,openText:stage==='form'?'定位官网 Submit':'继续核对申请'};}
-    if(stage==='results')return {...state,step:4,title:data.status==='failed'?'本次查询未完成':data.status==='stopped'?'查询已停止':data.status==='completed'?'查询完成':'可以查询申请进度',help:data.status==='completed'?'先看本次变化，再展开申请人详情。':'可以重新查询；未完成的结果不会更新对比基准。',label:data.status==='completed'?'已完成':'可查询',capture:true};
+    if(stage==='results')return {...state,step:4,title:data.status==='failed'?'本次查询未完成':data.status==='stopped'?'查询已停止':data.status==='completed'?'查询完成':'可以查询申请进度',help:data.status==='completed'?'本次资料读取已结束；请查看申请状态和各申请人进度。':'可以重新查询；未完成的结果不会更新对比基准。',label:data.status==='completed'?'已完成':'可查询',capture:true};
     return {...state,help:'登录由你在 IRCC 官方页面完成，扩展不会代为登录。',open:true};
   },
   helper(connection={}){

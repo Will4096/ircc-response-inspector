@@ -198,6 +198,17 @@
     assert(w.document.getElementById('updates').textContent.includes('History 最新记录时间：2026-10-29'),'comparison uses newest applicant History date, independently of query time and explicit metadata');
     const personUpdates=[...w.document.querySelectorAll('.person-updated')].map(node=>node.textContent);
     assert(personUpdates[0].includes('2026-10-28')&&personUpdates[1].includes('2026-10-29'),'each applicant row displays its own latest History date');
+    for(const lang of ['zh','en']){
+      frame.style.width='350px';w=await load('/popup.html?surface=panel&stage=results&familySummary=1&lang='+lang);await settle();await settle();
+      const text=w.document.getElementById('resultOverview').textContent;
+      assert(w.document.querySelector('[data-stage="background"] strong').textContent.includes('2/4')&&w.document.querySelector('[data-stage="medical"] strong').textContent.includes('4/4'),'family overview counts milestone statuses rather than Security codes in '+lang);
+      assert(w.document.getElementById('progress').textContent.includes('4 / 4')&&w.document.getElementById('captureQualitySummary').textContent.includes(lang==='zh'?'不完整':'not retained'),'read coverage stays separate from response loss in '+lang);
+      assert(w.document.querySelector('#updates .change-list').children.length===2&&w.document.getElementById('updates').textContent.includes(lang==='zh'?'不能据此认定 IRCC 删除':'not proof that IRCC deleted'),'changes group by person and explain unmatched history in '+lang);
+      const peopleRows=w.document.querySelectorAll('tbody>tr:not(.person-details)');assert(peopleRows[2].children[5].textContent.includes(lang==='zh'?'本次未返回':'Not returned this time'),'missing Security records do not imply absence of screening in '+lang);
+      peopleRows[0].querySelector('button').click();const security=w.document.querySelector('.person-details .security-records');security.open=true;
+      assert([...security.querySelectorAll('.security-record .pill')].map(n=>n.textContent).join(',')==='18,17'&&security.textContent.includes(lang==='zh'?'记录时间':'Record time'),'Security records retain original codes and returned order with event dates in '+lang);
+      assert(w.document.documentElement.scrollWidth===w.document.documentElement.clientWidth,'family overview and grouped changes fit 350px in '+lang);
+    }
     w=await load('/workspace.html?surface=panel&mail=connected&stage=verification&poll=shared&autoVerify=1&lang=en');await new Promise(r=>setTimeout(r,2100));
     mailWindow=w.document.querySelector('iframe[data-view="popup.html"]').contentWindow;card=mailWindow.document.getElementById('mailAssistStatus');
     assert(card.textContent.includes('Verifying in')&&mailWindow.document.documentElement.scrollWidth===mailWindow.document.documentElement.clientWidth,'English verification countdown fits narrow side panel');
