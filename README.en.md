@@ -1,8 +1,8 @@
 # IRCC Response Inspector
 
-> Version 4.3.4 (source update, not yet released): Applicant milestone counts, separate read/response-retention indicators, and clearer History comparisons and raw Security records.
+> Version 4.3.4: Applicant milestone counts, separate read/response-retention indicators, and clearer History comparisons and raw Security records.
 
-> Published version 4.3.3: Raw exports preserve captured content with optional encryption and explicit capture-loss and completeness information. See [installation and authorization](MAIL-SETUP.en.md).
+> Available since 4.3.3: Raw exports preserve captured content with optional encryption and explicit capture-loss and completeness information. See [installation and authorization](MAIL-SETUP.en.md).
 
 [English](README.en.md) · [简体中文](README.md)
 
@@ -93,7 +93,7 @@ Read the [privacy policy](PRIVACY.md), [security notes](SECURITY.md) and [publis
 
 ## Development and verification
 
-Current source version: 4.3.4 (not yet released); the published GitHub version is 4.3.3. No third-party runtime dependencies. Use Node.js 22 or later:
+Current version: 4.3.4. No third-party runtime dependencies. Use Node.js 22 or later:
 
 ~~~sh
 node tests.mjs
